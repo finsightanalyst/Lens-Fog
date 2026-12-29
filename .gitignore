@@ -1,0 +1,19 @@
+node_modules/
+build/
+dist/
+dev-dist/
+coverage/
+.DS_Store
+*.log
+.env*
+!.env.example
+
+# Signing keys & local mobile build secrets (never commit these)
+*.keystore
+*.jks
+*.p12
+*.pem
+key.properties
+local.properties
+*.apk
+*.aab

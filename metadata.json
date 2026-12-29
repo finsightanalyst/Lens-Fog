@@ -1,0 +1,6 @@
+{
+  "name": "Fog Lense",
+  "description": "Free, open-source real-time WebGL fog, haze, and night visibility enhancement tool with an interactive draggable lens. Created by Ravish Roshan.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
