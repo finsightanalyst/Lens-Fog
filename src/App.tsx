@@ -24,17 +24,24 @@ import { useOnlineStatus } from './hooks/usePWAInstall';
 
 const STORAGE_PARAMS_KEY = 'fog_lense_params_v1';
 const STORAGE_PRESET_KEY = 'fog_lense_preset_v1';
-const STORAGE_THEME_KEY = 'fog_lense_theme_v1';
+const STORAGE_THEME_KEY = 'fog_lense_theme_v2';
 const STORAGE_SAFETY_KEY = 'fog_lense_safety_ack_v1';
 
-function loadInitialTheme(): ThemeMode {
+function getSystemTheme(): ThemeMode {
+  if (typeof window !== 'undefined' && window.matchMedia) {
+    return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  }
+  return 'light';
+}
+
+function loadSavedThemeOverride(): ThemeMode | null {
   try {
     const saved = localStorage.getItem(STORAGE_THEME_KEY);
     if (saved === 'light' || saved === 'dark') return saved;
   } catch {
     // Ignore storage access errors
   }
-  return 'dark';
+  return null;
 }
 
 function loadInitialPreset(): PresetId {
@@ -69,7 +76,9 @@ export default function App() {
   const viewSectionRef = useRef<HTMLElement | null>(null);
   const scenesSectionRef = useRef<HTMLElement | null>(null);
 
-  const [theme, setTheme] = useState<ThemeMode>(loadInitialTheme);
+  const [themeOverride, setThemeOverride] = useState<ThemeMode | null>(loadSavedThemeOverride);
+  const [systemTheme, setSystemTheme] = useState<ThemeMode>(getSystemTheme);
+  const theme: ThemeMode = themeOverride ?? systemTheme;
   const signature: OwnerSignature = DEFAULT_SIGNATURE;
   const [activePresetId, setActivePresetId] = useState<PresetId>(loadInitialPreset);
   const [params, setParams] = useState<FogParams>(loadInitialParams);
@@ -103,6 +112,15 @@ export default function App() {
     toastTimerRef.current = window.setTimeout(() => setToastMsg(null), 2600);
   }, []);
 
+  // Live-sync with OS / browser / mobile theme changes when no manual override is saved
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    const onChange = (e: MediaQueryListEvent) => setSystemTheme(e.matches ? 'dark' : 'light');
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
+
   // Sync Tailwind v4 `.dark` class and browser theme-color with active theme
   useEffect(() => {
     const root = document.documentElement;
@@ -114,11 +132,6 @@ export default function App() {
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) {
       meta.setAttribute('content', theme === 'dark' ? '#090B0E' : '#F4F6F9');
-    }
-    try {
-      localStorage.setItem(STORAGE_THEME_KEY, theme);
-    } catch {
-      // Ignore storage errors
     }
   }, [theme]);
 
@@ -297,7 +310,13 @@ export default function App() {
   };
 
   const toggleTheme = () => {
-    setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
+    const next: ThemeMode = theme === 'dark' ? 'light' : 'dark';
+    setThemeOverride(next);
+    try {
+      localStorage.setItem(STORAGE_THEME_KEY, next);
+    } catch {
+      // Ignore storage errors
+    }
   };
 
   const activeScene = DEMO_SCENES.find((s) => s.id === activeSceneId) ?? DEMO_SCENES[0];
@@ -410,110 +429,110 @@ export default function App() {
       {/* Main Content Workspace */}
       <main className="flex-1 w-full max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 py-5 lg:py-7 space-y-8">
         {/* Hero Optical Workbench */}
-        <section
-          id="viewport"
-          ref={viewSectionRef}
-          className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_360px] gap-6 items-start"
-        >
-          {/* Left Column: Heading + Live WebGL Viewport + Quick Mode Strip */}
-          <div className="space-y-4 min-w-0">
-            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
-              <div>
-                <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-white [text-wrap:balance]">
-                  See clearer through fog, mist, and low light
-                </h1>
-                <p className="mt-1.5 text-sm text-slate-600 dark:text-slate-400 flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                  <span>{sourceSummary}</span>
-                  <span aria-hidden="true">·</span>
-                  <span>{activePresetLabel}</span>
-                  <span aria-hidden="true">·</span>
-                  <span>Processed locally via WebGL</span>
-                </p>
-              </div>
-
-              <div className="flex items-center gap-2 shrink-0">
-                <PWAInstallButton />
-                <button
-                  type="button"
-                  onClick={openGithubModal}
-                  className="md:hidden min-h-[38px] px-3 rounded-xl bg-slate-200/80 text-slate-800 hover:bg-slate-300/80 dark:bg-white/8 text-xs font-medium dark:text-slate-200 dark:hover:bg-white/12 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-                >
-                  GitHub
-                </button>
-              </div>
+        <section id="viewport" ref={viewSectionRef} className="space-y-4">
+          {/* Heading row placed above so left Preview and right Visibility Modes align top-to-bottom */}
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+            <div>
+              <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-white [text-wrap:balance]">
+                See clearer through fog, mist, and low light
+              </h1>
+              <p className="mt-1 text-sm text-slate-600 dark:text-slate-400 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                <span>{sourceSummary}</span>
+                <span aria-hidden="true">·</span>
+                <span>{activePresetLabel}</span>
+                <span aria-hidden="true">·</span>
+                <span>Processed locally via WebGL</span>
+              </p>
             </div>
 
-            <ViewportStage
-              sourceKind={sourceKind}
-              demoImageSrc={activeScene.src}
-              uploadedUrl={uploadedUrl}
-              params={params}
-              presetLabel={activePresetLabel}
-              viewMode={viewMode}
-              onViewModeChange={setViewMode}
-              comparePos={comparePos}
-              onComparePosChange={setComparePos}
-              lensPos={lensPos}
-              onLensPosChange={setLensPos}
-              lensRadius={lensRadius}
-              onLensRadiusChange={setLensRadius}
-              cameraStream={cameraStream}
-              cameraFacing={cameraFacing}
-              cameraError={cameraError}
-              onStartCamera={handleRequestCamera}
-              onStopCamera={handleStopCamera}
-              onFlipCamera={handleFlipCamera}
-              onTriggerUpload={handleTriggerUpload}
-              signature={signature}
-              onSnapshotSaved={showToast}
-            />
-
-            {/* Mobile thumb-zone preset strip + Tune button */}
-            <div className="lg:hidden flex items-center gap-2">
-              <div className="flex-1 flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
-                {PRESETS.map((preset) => {
-                  const selected = activePresetId === preset.id;
-                  return (
-                    <button
-                      key={preset.id}
-                      type="button"
-                      onClick={() => handleSelectPreset(preset.id)}
-                      className={`min-h-[44px] px-3.5 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap shrink-0 border cursor-pointer ${
-                        selected
-                          ? 'bg-amber-500 text-[#090B0E] border-amber-400'
-                          : 'bg-white text-slate-800 border-slate-200 hover:bg-slate-100 dark:bg-[#12161C] dark:text-slate-200 dark:border-white/8 dark:hover:bg-[#191F28]'
-                      }`}
-                    >
-                      {preset.shortLabel}
-                    </button>
-                  );
-                })}
-              </div>
-
+            <div className="flex items-center gap-2 shrink-0">
+              <PWAInstallButton />
               <button
                 type="button"
-                onClick={() => setMobileSheetOpen(true)}
-                className="min-h-[44px] px-3.5 rounded-xl bg-white border border-slate-200 text-slate-900 dark:bg-[#181E27] dark:border-white/10 text-xs font-semibold dark:text-white inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
+                onClick={openGithubModal}
+                className="md:hidden min-h-[38px] px-3 rounded-xl bg-slate-200/80 text-slate-800 hover:bg-slate-300/80 dark:bg-white/8 text-xs font-medium dark:text-slate-200 dark:hover:bg-white/12 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
-                <SlidersHorizontal className="h-4 w-4 text-amber-500 dark:text-amber-400" />
-                Tune
+                GitHub
               </button>
             </div>
           </div>
 
-          {/* Right Column: Desktop Persistent Optical Inspector */}
-          <aside className="hidden lg:block rounded-2xl bg-white dark:bg-[#12161C] border border-slate-200 dark:border-white/8 shadow-sm dark:shadow-none p-5 max-h-[calc(100vh-110px)] overflow-y-auto sticky top-[76px]">
-            <TuningPanel
-              activePresetId={activePresetId}
-              params={params}
-              viewMode={viewMode}
-              lensRadius={lensRadius}
-              onChangeLensRadius={setLensRadius}
-              onSelectPreset={handleSelectPreset}
-              onChangeParam={handleChangeParam}
-              onReset={handleResetParams}
-            />
-          </aside>
+          <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_420px] xl:grid-cols-[minmax(0,1fr)_460px] gap-5 items-stretch">
+            {/* Left Column: Live WebGL Viewport + Mobile Quick Mode Strip */}
+            <div className="flex flex-col gap-3 min-w-0">
+              <ViewportStage
+                sourceKind={sourceKind}
+                demoImageSrc={activeScene.src}
+                uploadedUrl={uploadedUrl}
+                params={params}
+                presetLabel={activePresetLabel}
+                viewMode={viewMode}
+                onViewModeChange={setViewMode}
+                comparePos={comparePos}
+                onComparePosChange={setComparePos}
+                lensPos={lensPos}
+                onLensPosChange={setLensPos}
+                lensRadius={lensRadius}
+                onLensRadiusChange={setLensRadius}
+                cameraStream={cameraStream}
+                cameraFacing={cameraFacing}
+                cameraError={cameraError}
+                onStartCamera={handleRequestCamera}
+                onStopCamera={handleStopCamera}
+                onFlipCamera={handleFlipCamera}
+                onTriggerUpload={handleTriggerUpload}
+                signature={signature}
+                onSnapshotSaved={showToast}
+              />
+
+              {/* Mobile thumb-zone preset strip + Tune button */}
+              <div className="lg:hidden flex items-center gap-2">
+                <div className="flex-1 flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
+                  {PRESETS.map((preset) => {
+                    const selected = activePresetId === preset.id;
+                    return (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        onClick={() => handleSelectPreset(preset.id)}
+                        className={`min-h-[44px] px-3.5 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap shrink-0 border cursor-pointer ${
+                          selected
+                            ? 'bg-amber-500 text-[#090B0E] border-amber-400'
+                            : 'bg-white text-slate-800 border-slate-200 hover:bg-slate-100 dark:bg-[#12161C] dark:text-slate-200 dark:border-white/8 dark:hover:bg-[#191F28]'
+                        }`}
+                      >
+                        {preset.shortLabel}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setMobileSheetOpen(true)}
+                  className="min-h-[44px] px-3.5 rounded-xl bg-white border border-slate-200 text-slate-900 dark:bg-[#181E27] dark:border-white/10 text-xs font-semibold dark:text-white inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
+                >
+                  <SlidersHorizontal className="h-4 w-4 text-amber-500 dark:text-amber-400" />
+                  Tune
+                </button>
+              </div>
+            </div>
+
+            {/* Right Column: Equal-height, compact, scroll-free Visibility Modes panel */}
+            <aside className="hidden lg:flex lg:flex-col rounded-2xl bg-white dark:bg-[#12161C] border border-slate-200 dark:border-white/8 shadow-sm dark:shadow-none p-4 h-full">
+              <TuningPanel
+                activePresetId={activePresetId}
+                params={params}
+                viewMode={viewMode}
+                lensRadius={lensRadius}
+                onChangeLensRadius={setLensRadius}
+                onSelectPreset={handleSelectPreset}
+                onChangeParam={handleChangeParam}
+                onReset={handleResetParams}
+                compact
+              />
+            </aside>
+          </div>
         </section>
 
         {/* Demo Fog Scenarios Section */}

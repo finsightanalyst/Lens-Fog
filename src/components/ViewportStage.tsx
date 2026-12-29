@@ -498,7 +498,7 @@ export const ViewportStage: React.FC<ViewportStageProps> = ({
   return (
     <div
       ref={containerRef}
-      className="relative w-full overflow-hidden rounded-2xl bg-slate-900 dark:bg-[#0C0F14] border border-slate-200 dark:border-white/8 shadow-sm dark:shadow-none select-none"
+      className="relative w-full lg:flex-1 lg:flex lg:flex-col overflow-hidden rounded-2xl bg-slate-900 dark:bg-[#0C0F14] border border-slate-200 dark:border-white/8 shadow-sm dark:shadow-none select-none"
     >
       {/* Hidden source video for live camera / uploaded clip */}
       <video ref={videoRef} className="hidden" muted playsInline />
@@ -506,7 +506,7 @@ export const ViewportStage: React.FC<ViewportStageProps> = ({
       {/* Optical viewfinder stage */}
       <div
         ref={stageRef}
-        className={`relative w-full aspect-[16/10] sm:aspect-[16/9] bg-[#06080B] flex items-center justify-center overflow-hidden ${
+        className={`relative w-full aspect-[16/10] sm:aspect-[16/9] lg:flex-1 bg-[#06080B] flex items-center justify-center overflow-hidden ${
           viewMode === 'split'
             ? 'cursor-ew-resize touch-none'
             : viewMode === 'lens'

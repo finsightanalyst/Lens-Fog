@@ -12,6 +12,7 @@ interface TuningPanelProps {
   onSelectPreset: (presetId: Exclude<PresetId, 'custom'>) => void;
   onChangeParam: (key: SliderKey, value: number) => void;
   onReset: () => void;
+  compact?: boolean;
 }
 
 export const TuningPanel: React.FC<TuningPanelProps> = ({
@@ -23,8 +24,120 @@ export const TuningPanel: React.FC<TuningPanelProps> = ({
   onSelectPreset,
   onChangeParam,
   onReset,
+  compact = false,
 }) => {
   const activePreset = PRESETS.find((p) => p.id === activePresetId);
+  const allSliders = SLIDER_GROUPS.flatMap((g) => g.sliders);
+
+  if (compact) {
+    return (
+      <div className="h-full flex flex-col justify-between gap-3">
+        {/* Top block: Visibility mode buttons */}
+        <div>
+          <div className="flex items-center justify-between mb-2">
+            <h2 className="text-sm font-semibold tracking-tight text-slate-900 dark:text-white">
+              Visibility Modes
+            </h2>
+            <button
+              type="button"
+              onClick={onReset}
+              className="inline-flex items-center gap-1 text-xs font-medium text-slate-500 hover:text-amber-600 dark:text-slate-400 dark:hover:text-amber-300 transition-colors cursor-pointer"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              Reset
+            </button>
+          </div>
+
+          <div className="grid grid-cols-3 gap-1.5">
+            {PRESETS.map((preset) => {
+              const isSelected = activePresetId === preset.id;
+              return (
+                <button
+                  key={preset.id}
+                  type="button"
+                  onClick={() => onSelectPreset(preset.id)}
+                  className={`min-h-[34px] rounded-lg px-2 py-1.5 text-xs font-semibold transition-all whitespace-nowrap cursor-pointer border ${
+                    isSelected
+                      ? 'bg-amber-500 text-[#090B0E] border-amber-400 shadow-xs'
+                      : 'bg-slate-100 text-slate-800 border-slate-200 hover:bg-slate-200/80 dark:bg-[#171C24] dark:text-slate-200 dark:border-white/8 dark:hover:bg-[#1F2631] dark:hover:text-white'
+                  }`}
+                >
+                  {preset.shortLabel}
+                </button>
+              );
+            })}
+          </div>
+
+          <p className="mt-1.5 text-[11px] text-slate-500 dark:text-slate-400 truncate">
+            {activePreset ? activePreset.description : 'Custom tuning saved on this device.'}
+          </p>
+        </div>
+
+        {/* Hairline divider */}
+        <div className="h-px bg-slate-200 dark:bg-white/8 shrink-0" />
+
+        {/* Compact Lens Size bar when in Lens mode */}
+        {viewMode === 'lens' && (
+          <div className="space-y-0.5 shrink-0">
+            <div className="flex items-baseline justify-between gap-2">
+              <label
+                htmlFor="slider-lens-radius-compact"
+                className="text-[11px] font-semibold text-slate-700 dark:text-slate-200"
+              >
+                Inspection Lens Size
+              </label>
+              <span className="font-mono text-[11px] tabular-nums text-amber-600 dark:text-amber-400 shrink-0">
+                {Math.round(lensRadius * 200)}%
+              </span>
+            </div>
+            <input
+              id="slider-lens-radius-compact"
+              type="range"
+              min={0.12}
+              max={0.42}
+              step={0.01}
+              value={lensRadius}
+              onChange={(e) => onChangeLensRadius(parseFloat(e.target.value))}
+              className="optical-slider compact"
+            />
+          </div>
+        )}
+
+        {/* All 12 optical sliders in a crisp 2-column grid — zero scrolling */}
+        <div className="grid grid-cols-2 gap-x-4 gap-y-2.5 flex-1 content-evenly">
+          {allSliders.map((slider) => {
+            const value = params[slider.key];
+            const formatted = slider.format ? slider.format(value) : String(value);
+            return (
+              <div key={slider.key} className="space-y-0.5 min-w-0" title={slider.hint}>
+                <div className="flex items-baseline justify-between gap-1.5">
+                  <label
+                    htmlFor={`slider-compact-${slider.key}`}
+                    className="text-[11px] font-medium text-slate-800 dark:text-slate-100 truncate"
+                  >
+                    {slider.label}
+                  </label>
+                  <span className="font-mono text-[10px] tabular-nums text-amber-600 dark:text-amber-400 shrink-0">
+                    {formatted}
+                  </span>
+                </div>
+                <input
+                  id={`slider-compact-${slider.key}`}
+                  type="range"
+                  min={slider.min}
+                  max={slider.max}
+                  step={slider.step}
+                  value={value}
+                  onChange={(e) => onChangeParam(slider.key, parseFloat(e.target.value))}
+                  className="optical-slider compact"
+                />
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">
@@ -97,7 +210,7 @@ export const TuningPanel: React.FC<TuningPanelProps> = ({
               onChange={(e) => onChangeLensRadius(parseFloat(e.target.value))}
               className="optical-slider"
             />
-            <p className="text-[11px] text-slate-500 dark:text-slate-500">
+            <p className="text-[11px] text-slate-500">
               Drag the circular lens across the image or scroll to resize
             </p>
           </div>

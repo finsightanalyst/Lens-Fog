@@ -104,6 +104,29 @@ input[type="range"].optical-slider:active::-moz-range-thumb {
   transform: scale(1.18);
 }
 
+input[type="range"].optical-slider.compact {
+  height: 18px;
+}
+
+input[type="range"].optical-slider.compact::-webkit-slider-runnable-track {
+  height: 3px;
+}
+
+input[type="range"].optical-slider.compact::-moz-range-track {
+  height: 3px;
+}
+
+input[type="range"].optical-slider.compact::-webkit-slider-thumb {
+  width: 13px;
+  height: 13px;
+  margin-top: -5px;
+}
+
+input[type="range"].optical-slider.compact::-moz-range-thumb {
+  width: 13px;
+  height: 13px;
+}
+
 .no-scrollbar::-webkit-scrollbar {
   display: none;
 }
