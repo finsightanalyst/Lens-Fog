@@ -18,6 +18,7 @@ import {
   Pause,
   Play,
   RefreshCw,
+  RotateCw,
   ScanEye,
   SunMedium,
   Upload,
@@ -26,8 +27,64 @@ import {
 import { FogParams, OwnerSignature, SourceKind, ViewMode } from '../types/fogLense';
 import { WebGLFogProcessor } from '../engine/webglProcessor';
 
+type OrientationLockCapable = ScreenOrientation & {
+  lock?: (orientation: 'landscape' | 'portrait' | 'any') => Promise<void>;
+  unlock?: () => void;
+};
+
+type CapacitorWindow = Window & {
+  Capacitor?: {
+    Plugins?: {
+      ScreenOrientation?: {
+        lock?: (options: { orientation: 'landscape' }) => Promise<void>;
+        unlock?: () => Promise<void>;
+      };
+    };
+  };
+};
+
+function lockLandscapeOrientation(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const capPlugin = (window as CapacitorWindow).Capacitor?.Plugins?.ScreenOrientation;
+    if (capPlugin && typeof capPlugin.lock === 'function') {
+      capPlugin.lock({ orientation: 'landscape' }).catch(() => {});
+    }
+  } catch {
+    // Ignore native plugin errors
+  }
+  try {
+    const orientation = window.screen?.orientation as OrientationLockCapable | undefined;
+    if (orientation && typeof orientation.lock === 'function') {
+      orientation.lock('landscape').catch(() => {});
+    }
+  } catch {
+    // Ignore unsupported browser errors
+  }
+}
+
+function unlockOrientation(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const capPlugin = (window as CapacitorWindow).Capacitor?.Plugins?.ScreenOrientation;
+    if (capPlugin && typeof capPlugin.unlock === 'function') {
+      capPlugin.unlock().catch(() => {});
+    }
+  } catch {
+    // Ignore native plugin errors
+  }
+  try {
+    const orientation = window.screen?.orientation as OrientationLockCapable | undefined;
+    if (orientation && typeof orientation.unlock === 'function') {
+      orientation.unlock();
+    }
+  } catch {
+    // Ignore unsupported browser errors
+  }
+}
+
 export interface ViewportStageHandle {
-  enterFullscreen: () => void;
+  enterFullscreen: (lockLandscape?: boolean) => void;
   exitFullscreen: () => void;
 }
 
@@ -100,11 +157,49 @@ export const ViewportStage = forwardRef<ViewportStageHandle, ViewportStageProps>
   const [torchOn, setTorchOn] = useState(false);
   const [wakeLockActive, setWakeLockActive] = useState(false);
   const [canvasRect, setCanvasRect] = useState({ width: 0, height: 0, left: 0, top: 0 });
+  const [isPortraitViewport, setIsPortraitViewport] = useState(() =>
+    typeof window !== 'undefined' && window.matchMedia
+      ? window.matchMedia('(orientation: portrait)').matches
+      : false
+  );
   const wakeLockRef = useRef<WakeLockSentinel | null>(null);
 
   const [isRecording, setIsRecording] = useState(false);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
+
+  const [controlsVisible, setControlsVisible] = useState(true);
+  const controlsTimerRef = useRef<number | null>(null);
+  const isLiveMediaRef = useRef(false);
+  isLiveMediaRef.current = sourceKind === 'camera' || sourceKind === 'video';
+  const isFullscreenRef = useRef(false);
+  isFullscreenRef.current = isFullscreen;
+  const cameraErrorRef = useRef<string | null>(null);
+  cameraErrorRef.current = cameraError;
+  const webglErrorRef = useRef<string | null>(null);
+  webglErrorRef.current = webglError;
+
+  const clearControlsTimer = useCallback(() => {
+    if (controlsTimerRef.current !== null) {
+      window.clearTimeout(controlsTimerRef.current);
+      controlsTimerRef.current = null;
+    }
+  }, []);
+
+  const scheduleControlsHide = useCallback(() => {
+    clearControlsTimer();
+    if ((!isLiveMediaRef.current && !isFullscreenRef.current) || cameraErrorRef.current || webglErrorRef.current) {
+      return;
+    }
+    controlsTimerRef.current = window.setTimeout(() => {
+      setControlsVisible(false);
+    }, 3200);
+  }, [clearControlsTimer]);
+
+  const revealControls = useCallback(() => {
+    setControlsVisible(true);
+    scheduleControlsHide();
+  }, [scheduleControlsHide]);
 
   // Refs for latest values inside RAF loop
   const paramsRef = useRef(params);
@@ -340,8 +435,12 @@ export const ViewportStage = forwardRef<ViewportStageHandle, ViewportStageProps>
   ]);
 
   // Hybrid fullscreen: native Fullscreen API + seamless viewport-filling fallback
-  const enterFullscreen = useCallback(() => {
+  const enterFullscreen = useCallback((lockLandscape = false) => {
+    const shouldLock = lockLandscape || sourceKindRef.current === 'camera';
     setIsOverlayFullscreen(true);
+    if (shouldLock) {
+      lockLandscapeOrientation();
+    }
     const el = containerRef.current as (HTMLDivElement & {
       webkitRequestFullscreen?: () => Promise<void> | void;
     }) | null;
@@ -350,13 +449,18 @@ export const ViewportStage = forwardRef<ViewportStageHandle, ViewportStageProps>
       if (!document.fullscreenElement) {
         if (typeof el.requestFullscreen === 'function') {
           const maybePromise = el.requestFullscreen();
-          if (maybePromise && typeof maybePromise.catch === 'function') {
-            maybePromise.catch(() => {
-              // Keep seamless in-app overlay fullscreen when browser/frame blocks native API
-            });
+          if (maybePromise && typeof maybePromise.then === 'function') {
+            maybePromise
+              .then(() => {
+                if (shouldLock) lockLandscapeOrientation();
+              })
+              .catch(() => {
+                // Keep seamless in-app overlay fullscreen when browser/frame blocks native API
+              });
           }
         } else if (typeof el.webkitRequestFullscreen === 'function') {
           el.webkitRequestFullscreen();
+          if (shouldLock) lockLandscapeOrientation();
         }
       }
     } catch {
@@ -394,6 +498,9 @@ export const ViewportStage = forwardRef<ViewportStageHandle, ViewportStageProps>
     const onFsChange = () => {
       const nativeNow = Boolean(document.fullscreenElement);
       setIsNativeFullscreen(nativeNow);
+      if (nativeNow && sourceKindRef.current === 'camera') {
+        lockLandscapeOrientation();
+      }
       if (wasNativeFullscreenRef.current && !nativeNow) {
         setIsOverlayFullscreen(false);
       }
@@ -408,6 +515,38 @@ export const ViewportStage = forwardRef<ViewportStageHandle, ViewportStageProps>
       document.removeEventListener('webkitfullscreenchange', onFsChange);
     };
   }, [measureCanvas]);
+
+  // Keep live camera mode locked strictly to landscape; unlock when leaving camera mode
+  useEffect(() => {
+    if (sourceKind === 'camera') {
+      lockLandscapeOrientation();
+    } else {
+      unlockOrientation();
+    }
+    return () => {
+      if (sourceKind === 'camera') {
+        unlockOrientation();
+      }
+    };
+  }, [sourceKind]);
+
+  // Track device portrait vs landscape so browsers without orientation lock show a subtle rotate hint
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mq = window.matchMedia('(orientation: portrait)');
+    const updateOrientation = () => {
+      setIsPortraitViewport(mq.matches);
+    };
+    updateOrientation();
+    mq.addEventListener('change', updateOrientation);
+    window.addEventListener('resize', updateOrientation);
+    window.addEventListener('orientationchange', updateOrientation);
+    return () => {
+      mq.removeEventListener('change', updateOrientation);
+      window.removeEventListener('resize', updateOrientation);
+      window.removeEventListener('orientationchange', updateOrientation);
+    };
+  }, []);
 
   // Allow Escape key to roll back overlay fullscreen without stopping the camera
   useEffect(() => {
@@ -426,9 +565,21 @@ export const ViewportStage = forwardRef<ViewportStageHandle, ViewportStageProps>
     };
   }, [isOverlayFullscreen, exitFullscreen]);
 
-  // Release wake lock / recording on unmount
+  // Sync YouTube-style auto-hide lifecycle whenever mode/fullscreen/error changes
+  useEffect(() => {
+    if (cameraError || webglError || (!isFullscreen && sourceKind !== 'camera' && sourceKind !== 'video')) {
+      clearControlsTimer();
+      setControlsVisible(true);
+      return;
+    }
+    revealControls();
+    return clearControlsTimer;
+  }, [isFullscreen, sourceKind, cameraError, webglError, clearControlsTimer, revealControls]);
+
+  // Release wake lock / recording / controls timer on unmount
   useEffect(() => {
     return () => {
+      clearControlsTimer();
       if (wakeLockRef.current) {
         wakeLockRef.current.release().catch(() => {});
       }
@@ -436,7 +587,7 @@ export const ViewportStage = forwardRef<ViewportStageHandle, ViewportStageProps>
         recorderRef.current.stop();
       }
     };
-  }, []);
+  }, [clearControlsTimer]);
 
   // Pointer coordinate mapping to normalized canvas UV (0..1 top-left origin)
   const getNormalizedPoint = useCallback(
@@ -452,7 +603,18 @@ export const ViewportStage = forwardRef<ViewportStageHandle, ViewportStageProps>
   );
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (viewMode === 'full') return;
+    if (viewMode === 'full') {
+      if (isFullscreen || isLiveMediaRef.current) {
+        if (controlsVisible) {
+          clearControlsTimer();
+          setControlsVisible(false);
+        } else {
+          revealControls();
+        }
+      }
+      return;
+    }
+    revealControls();
     const pt = getNormalizedPoint(e.clientX, e.clientY);
     if (!pt) return;
     e.currentTarget.setPointerCapture(e.pointerId);
@@ -465,6 +627,9 @@ export const ViewportStage = forwardRef<ViewportStageHandle, ViewportStageProps>
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType === 'mouse' && !isDragging) {
+      revealControls();
+    }
     if (!isDragging || viewMode === 'full') return;
     const pt = getNormalizedPoint(e.clientX, e.clientY);
     if (!pt) return;
@@ -477,6 +642,9 @@ export const ViewportStage = forwardRef<ViewportStageHandle, ViewportStageProps>
 
   const handlePointerUp = () => {
     setIsDragging(false);
+    if (isFullscreen || isLiveMediaRef.current) {
+      scheduleControlsHide();
+    }
   };
 
   // Scroll wheel smoothly resizes the draggable inspection lens
@@ -623,12 +791,15 @@ export const ViewportStage = forwardRef<ViewportStageHandle, ViewportStageProps>
   const lensLeftPx = canvasRect.left + lensPos.x * canvasRect.width;
   const lensTopPx = canvasRect.top + lensPos.y * canvasRect.height;
 
+  const overlayChromeVisible =
+    controlsVisible || Boolean(cameraError) || Boolean(webglError) || (!isFullscreen && !isLiveMedia);
+
   return (
     <div
       ref={containerRef}
       className={
         isFullscreen
-          ? 'dark fixed inset-0 z-50 w-screen h-[100dvh] flex flex-col bg-[#06080B] overflow-hidden select-none pt-safe'
+          ? 'dark fixed inset-0 z-50 w-screen h-[100dvh] flex flex-col bg-[#06080B] overflow-hidden select-none'
           : 'relative w-full lg:flex-1 lg:flex lg:flex-col overflow-hidden rounded-2xl bg-slate-900 dark:bg-[#0C0F14] border border-slate-200 dark:border-white/8 shadow-sm dark:shadow-none select-none'
       }
     >
@@ -639,7 +810,11 @@ export const ViewportStage = forwardRef<ViewportStageHandle, ViewportStageProps>
       <div
         ref={stageRef}
         className={`relative w-full ${
-          isFullscreen ? 'flex-1 min-h-0' : 'aspect-[16/10] sm:aspect-[16/9] lg:flex-1'
+          isFullscreen
+            ? 'h-full w-full'
+            : sourceKind === 'camera'
+              ? 'aspect-[16/9] lg:flex-1'
+              : 'aspect-[16/10] sm:aspect-[16/9] lg:flex-1'
         } bg-[#06080B] flex items-center justify-center overflow-hidden ${
           viewMode === 'split'
             ? 'cursor-ew-resize touch-none'
@@ -738,7 +913,11 @@ export const ViewportStage = forwardRef<ViewportStageHandle, ViewportStageProps>
               </span>
             </div>
 
-            <div className="pointer-events-none absolute top-3 left-3 px-2.5 py-1 rounded-md bg-gradient-to-b from-black/70 to-black/45 backdrop-blur-sm">
+            <div
+              className={`pointer-events-none absolute top-3 left-3 px-2.5 py-1 rounded-md bg-gradient-to-b from-black/70 to-black/45 backdrop-blur-sm transition-opacity duration-300 ${
+                overlayChromeVisible ? 'opacity-100' : 'opacity-0'
+              }`}
+            >
               <span className="text-xs font-medium tracking-wide text-white/95">
                 Original outside
               </span>
@@ -772,10 +951,18 @@ export const ViewportStage = forwardRef<ViewportStageHandle, ViewportStageProps>
               </div>
             </div>
 
-            <div className="pointer-events-none absolute top-3 left-3 px-2.5 py-1 rounded-md bg-gradient-to-b from-black/70 to-black/45 backdrop-blur-sm">
+            <div
+              className={`pointer-events-none absolute top-3 left-3 px-2.5 py-1 rounded-md bg-gradient-to-b from-black/70 to-black/45 backdrop-blur-sm transition-opacity duration-300 ${
+                overlayChromeVisible ? 'opacity-100' : 'opacity-0'
+              }`}
+            >
               <span className="text-xs font-medium tracking-wide text-white/95">Original</span>
             </div>
-            <div className="pointer-events-none absolute top-3 right-3 px-2.5 py-1 rounded-md bg-gradient-to-b from-black/70 to-black/45 backdrop-blur-sm">
+            <div
+              className={`pointer-events-none absolute top-3 right-3 px-2.5 py-1 rounded-md bg-gradient-to-b from-black/70 to-black/45 backdrop-blur-sm transition-opacity duration-300 ${
+                overlayChromeVisible ? 'opacity-100' : 'opacity-0'
+              }`}
+            >
               <span className="text-xs font-medium tracking-wide text-amber-300">
                 {presetLabel}
               </span>
@@ -783,45 +970,88 @@ export const ViewportStage = forwardRef<ViewportStageHandle, ViewportStageProps>
           </>
         )}
 
-        {/* Active recording indicator (offset right of bottom-left fullscreen button) */}
+        {/* Active recording indicator (always visible while recording, clear of bottom controls) */}
         {isRecording && (
-          <div className="pointer-events-none absolute bottom-3 left-16 z-20 flex items-center gap-2 rounded-md bg-black/75 px-2.5 py-1.5 text-xs font-medium text-white backdrop-blur-sm">
+          <div
+            className={`pointer-events-none absolute right-3 z-20 flex items-center gap-2 rounded-md bg-black/75 px-2.5 py-1.5 text-xs font-medium text-white backdrop-blur-sm ${
+              viewMode === 'split' ? 'top-12' : 'top-3'
+            }`}
+          >
             <span className="h-2 w-2 rounded-full bg-red-500 animate-pulse" />
-            Recording Clip
+            Recording
           </div>
         )}
 
-        {/* YouTube-style bottom-left fullscreen toggle button */}
-        <button
-          type="button"
-          onPointerDown={(e) => e.stopPropagation()}
-          onClick={(e) => {
-            e.stopPropagation();
-            handleToggleFullscreen();
-          }}
-          className="absolute bottom-3 left-3 z-20 min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-lg bg-black/60 hover:bg-black/80 text-white border border-white/15 backdrop-blur-sm shadow-lg transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 cursor-pointer"
-          title={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
-          aria-label={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
-        >
-          {isFullscreen ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
-        </button>
+        {/* Landscape hint for mobile browsers that ignore programmatic orientation lock */}
+        {sourceKind === 'camera' && !cameraError && isPortraitViewport && (
+          <div
+            className={`pointer-events-none absolute right-3 z-20 flex items-center gap-1.5 rounded-lg bg-black/75 border border-amber-400/40 px-2.5 py-1.5 text-xs font-medium text-amber-300 backdrop-blur-sm shadow-lg transition-all duration-300 ${
+              isFullscreen && overlayChromeVisible ? 'bottom-[74px]' : 'bottom-3'
+            }`}
+          >
+            <RotateCw className="h-3.5 w-3.5 shrink-0" />
+            <span>Rotate to landscape</span>
+          </div>
+        )}
+
+        {/* YouTube-style bottom-left fullscreen button in non-fullscreen mode (auto-hides on live media) */}
+        {!isFullscreen && (
+          <button
+            type="button"
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.stopPropagation();
+              handleToggleFullscreen();
+            }}
+            className={`absolute bottom-3 left-3 z-20 min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-lg bg-black/60 hover:bg-black/80 text-white border border-white/15 backdrop-blur-sm shadow-lg transition-all duration-300 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 cursor-pointer ${
+              overlayChromeVisible
+                ? 'opacity-100 translate-y-0'
+                : 'opacity-0 translate-y-1 pointer-events-none'
+            }`}
+            title="Enter fullscreen"
+            aria-label="Enter fullscreen"
+          >
+            <Maximize2 className="h-4 w-4" />
+          </button>
+        )}
       </div>
 
-      {/* Tactile Viewport Action Strip (light & dark paired; dark translucent in fullscreen) */}
+      {/* Neat single-row Viewport Controls: YouTube-style auto-hiding overlay in fullscreen, clean strip below in normal mode */}
       <div
-        className={`flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 border-t ${
+        onPointerDown={() => {
+          if (isFullscreen || isLiveMedia) revealControls();
+        }}
+        onPointerMove={() => {
+          if (isFullscreen || isLiveMedia) revealControls();
+        }}
+        className={
           isFullscreen
-            ? 'bg-[#0B0E12]/95 border-white/10 pb-safe'
-            : 'bg-white dark:bg-[#10141A] border-slate-200 dark:border-white/8'
-        }`}
+            ? `absolute inset-x-0 bottom-0 z-30 flex items-center justify-between gap-2 bg-gradient-to-t from-black/88 via-black/52 to-transparent pt-10 pb-safe pl-safe pr-safe px-3 overflow-x-auto no-scrollbar transition-all duration-300 ${
+                overlayChromeVisible
+                  ? 'opacity-100 translate-y-0'
+                  : 'opacity-0 translate-y-2 pointer-events-none'
+              }`
+            : 'flex items-center justify-between gap-2 px-2.5 sm:px-3 py-2 border-t bg-white dark:bg-[#10141A] border-slate-200 dark:border-white/8 overflow-x-auto no-scrollbar'
+        }
       >
-        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+        <div className="flex items-center gap-1.5 shrink-0">
+          {isFullscreen && (
+            <button
+              type="button"
+              onClick={handleToggleFullscreen}
+              className="min-h-[38px] min-w-[38px] inline-flex items-center justify-center rounded-xl bg-black/55 hover:bg-black/75 text-white border border-white/15 backdrop-blur-sm transition-colors shrink-0 cursor-pointer"
+              title="Exit fullscreen"
+              aria-label="Exit fullscreen"
+            >
+              <Minimize2 className="h-4 w-4" />
+            </button>
+          )}
           {sourceKind === 'camera' ? (
             <>
               <button
                 type="button"
                 onClick={onStopCamera}
-                className="min-h-[40px] inline-flex items-center gap-2 rounded-xl bg-slate-900 text-white hover:bg-slate-800 dark:bg-white/10 dark:text-white dark:hover:bg-white/15 px-3.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl bg-slate-900 text-white hover:bg-slate-800 dark:bg-white/12 dark:text-white dark:hover:bg-white/20 px-3 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <CameraOff className="h-4 w-4" />
                 Stop Camera
@@ -929,15 +1159,15 @@ export const ViewportStage = forwardRef<ViewportStageHandle, ViewportStageProps>
           </div>
         </div>
 
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-1.5 shrink-0">
           {isLiveMedia && (
             <button
               type="button"
               onClick={handleToggleRecording}
-              className={`min-h-[40px] inline-flex items-center gap-1.5 rounded-xl px-3 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              className={`min-h-[38px] inline-flex items-center gap-1.5 rounded-xl px-2.5 sm:px-3 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 isRecording
                   ? 'bg-red-500 text-white hover:bg-red-400'
-                  : 'bg-slate-100 text-slate-800 hover:bg-slate-200 dark:bg-white/5 dark:text-slate-200 dark:hover:bg-white/10'
+                  : 'bg-slate-100 text-slate-800 hover:bg-slate-200 dark:bg-white/10 dark:text-slate-100 dark:hover:bg-white/18'
               }`}
               title={isRecording ? 'Stop recording' : 'Record enhanced clip'}
             >
@@ -949,10 +1179,10 @@ export const ViewportStage = forwardRef<ViewportStageHandle, ViewportStageProps>
           <button
             type="button"
             onClick={handleToggleWakeLock}
-            className={`min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-xl transition-colors cursor-pointer ${
+            className={`min-h-[38px] min-w-[38px] inline-flex items-center justify-center rounded-xl transition-colors shrink-0 cursor-pointer ${
               wakeLockActive
-                ? 'bg-amber-500/20 text-amber-700 dark:text-amber-300'
-                : 'bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-white/5 dark:text-slate-300 dark:hover:bg-white/10'
+                ? 'bg-amber-500/25 text-amber-700 dark:text-amber-300'
+                : 'bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-white/10 dark:text-slate-200 dark:hover:bg-white/18'
             }`}
             title="Keep screen awake"
             aria-label="Keep screen awake"
@@ -963,13 +1193,12 @@ export const ViewportStage = forwardRef<ViewportStageHandle, ViewportStageProps>
           <button
             type="button"
             onClick={handleCaptureSnapshot}
-            className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-slate-100 text-slate-800 hover:bg-slate-200 dark:bg-white/5 dark:text-slate-200 dark:hover:bg-white/10 px-3 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl bg-slate-100 text-slate-800 hover:bg-slate-200 dark:bg-white/10 dark:text-slate-100 dark:hover:bg-white/18 px-2.5 sm:px-3 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             title="Save enhanced snapshot as PNG"
           >
             <Download className="h-4 w-4" />
             <span className="hidden sm:inline">Save PNG</span>
           </button>
-
         </div>
       </div>
     </div>

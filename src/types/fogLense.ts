@@ -1,6 +1,7 @@
 export type PresetId =
   | 'dense_fog'
   | 'light_fog'
+  | 'rain'
   | 'lane_assist'
   | 'night_boost'
   | 'cartoon'

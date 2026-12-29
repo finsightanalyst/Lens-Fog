@@ -1,9 +1,10 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Moon, SlidersHorizontal, Sun, WifiOff, X } from 'lucide-react';
+import { Moon, Power, SlidersHorizontal, Sun, WifiOff, X } from 'lucide-react';
 import {
   DEFAULT_PRESET_ID,
   DEFAULT_SIGNATURE,
   DEMO_SCENES,
+  OFF_PRESET,
   PRESETS,
 } from './data/presets';
 import {
@@ -47,7 +48,7 @@ function loadSavedThemeOverride(): ThemeMode | null {
 function loadInitialPreset(): PresetId {
   try {
     const saved = localStorage.getItem(STORAGE_PRESET_KEY) as PresetId | null;
-    if (saved && (saved === 'custom' || PRESETS.some((p) => p.id === saved))) {
+    if (saved && (saved === 'custom' || saved === 'off' || PRESETS.some((p) => p.id === saved))) {
       return saved;
     }
   } catch {
@@ -82,6 +83,7 @@ export default function App() {
   const theme: ThemeMode = themeOverride ?? systemTheme;
   const signature: OwnerSignature = DEFAULT_SIGNATURE;
   const [activePresetId, setActivePresetId] = useState<PresetId>(loadInitialPreset);
+  const lastActivePresetRef = useRef<Exclude<PresetId, 'custom' | 'off'>>(DEFAULT_PRESET_ID);
   const [params, setParams] = useState<FogParams>(loadInitialParams);
 
   const [sourceKind, setSourceKind] = useState<SourceKind>('demo');
@@ -178,7 +180,7 @@ export default function App() {
   const beginCameraStream = useCallback(
     async (facing: 'environment' | 'user', autoEnterFullscreen = false) => {
       if (autoEnterFullscreen) {
-        viewportRef.current?.enterFullscreen();
+        viewportRef.current?.enterFullscreen(true);
       }
 
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
@@ -194,18 +196,14 @@ export default function App() {
       setCameraError(null);
       setSourceKind('camera');
 
-      const isPortrait =
-        typeof window !== 'undefined' &&
-        window.matchMedia &&
-        window.matchMedia('(orientation: portrait)').matches;
-
       try {
         const stream = await navigator.mediaDevices.getUserMedia({
           audio: false,
           video: {
             facingMode: { ideal: facing },
-            width: { ideal: isPortrait ? 720 : 1280 },
-            height: { ideal: isPortrait ? 1280 : 720 },
+            aspectRatio: { ideal: 16 / 9 },
+            width: { ideal: 1280 },
+            height: { ideal: 720 },
           },
         });
         setCameraStream(stream);
@@ -267,11 +265,34 @@ export default function App() {
   }, [beginCameraStream, cameraFacing]);
 
   const handleSelectPreset = useCallback((presetId: Exclude<PresetId, 'custom'>) => {
+    if (presetId === 'off') {
+      setActivePresetId('off');
+      setParams({ ...OFF_PRESET.params });
+      return;
+    }
     const preset = PRESETS.find((p) => p.id === presetId);
     if (!preset) return;
+    lastActivePresetRef.current = presetId;
     setActivePresetId(presetId);
     setParams({ ...preset.params });
   }, []);
+
+  const handleToggleOff = useCallback(() => {
+    if (activePresetId === 'off') {
+      const restoreId = lastActivePresetRef.current;
+      const preset = PRESETS.find((p) => p.id === restoreId) ?? PRESETS[0];
+      setActivePresetId(preset.id);
+      setParams({ ...preset.params });
+      showToast(`${preset.name} enabled.`);
+    } else {
+      if (activePresetId !== 'custom') {
+        lastActivePresetRef.current = activePresetId;
+      }
+      setActivePresetId('off');
+      setParams({ ...OFF_PRESET.params });
+      showToast('Enhancements off (Original view).');
+    }
+  }, [activePresetId, showToast]);
 
   const handleChangeParam = useCallback((key: SliderKey, value: number) => {
     setParams((prev) => ({ ...prev, [key]: value }));
@@ -279,8 +300,14 @@ export default function App() {
   }, []);
 
   const handleResetParams = useCallback(() => {
-    const fallbackId = activePresetId === 'custom' ? DEFAULT_PRESET_ID : activePresetId;
+    const fallbackId =
+      activePresetId === 'custom' || activePresetId === 'off'
+        ? lastActivePresetRef.current
+        : activePresetId;
     const preset = PRESETS.find((p) => p.id === fallbackId) ?? PRESETS[0];
+    if (preset.id !== 'off') {
+      lastActivePresetRef.current = preset.id;
+    }
     setActivePresetId(preset.id);
     setParams({ ...preset.params });
     showToast(`Reset to ${preset.name}.`);
@@ -339,19 +366,9 @@ export default function App() {
   };
 
   const activeScene = DEMO_SCENES.find((s) => s.id === activeSceneId) ?? DEMO_SCENES[0];
-  const activePresetObj = PRESETS.find((p) => p.id === activePresetId);
+  const activePresetObj =
+    activePresetId === 'off' ? OFF_PRESET : PRESETS.find((p) => p.id === activePresetId);
   const activePresetLabel = activePresetObj ? activePresetObj.name : 'Custom';
-
-  const sourceSummary =
-    sourceKind === 'camera'
-      ? cameraFacing === 'environment'
-        ? 'Rear Camera'
-        : 'Front Camera'
-      : sourceKind === 'image'
-        ? uploadedName ?? 'Uploaded Photo'
-        : sourceKind === 'video'
-          ? uploadedName ?? 'Uploaded Video'
-          : activeScene.name;
 
   return (
     <div className="min-h-screen bg-[#F4F6F9] text-slate-900 dark:bg-[#090B0E] dark:text-[#F1F3F5] flex flex-col transition-colors duration-200">
@@ -364,9 +381,14 @@ export default function App() {
         onChange={handleFileChange}
       />
 
-      {/* Clean 3-zone Top Bar Contract — aligned to same width as body & footer */}
-      <header className="sticky top-0 z-30 bg-[#F4F6F9]/92 dark:bg-[#090B0E]/92 backdrop-blur-md border-b border-slate-200 dark:border-white/8 pt-safe">
-        <div className="w-full max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 h-14 flex items-center justify-between gap-6 sm:gap-8">
+      {/* Clean 3-zone Top Bar with subtle atmospheric rain animation */}
+      <header className="sticky top-0 z-30 overflow-hidden bg-[#F4F6F9]/92 dark:bg-[#090B0E]/92 backdrop-blur-md border-b border-slate-200 dark:border-white/8 pt-safe">
+        <div className="header-rain-layer" aria-hidden="true">
+          {Array.from({ length: 22 }).map((_, i) => (
+            <span key={i} className="rain-drop" />
+          ))}
+        </div>
+        <div className="relative z-10 w-full max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 h-14 flex items-center justify-between gap-6 sm:gap-8">
           {/* Zone 1: Single-element Brand Wordmark */}
           <a
             href="#viewport"
@@ -453,17 +475,14 @@ export default function App() {
         <section id="viewport" ref={viewSectionRef} className="space-y-4">
           {/* Heading row placed above so left Preview and right Visibility Modes align top-to-bottom */}
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
-            <div>
+            <div className="min-w-0">
               <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-white [text-wrap:balance]">
-                See clearer through fog, mist, and low light
+                <span className="fog-reveal-wrapper">
+                  <span className="fog-reveal-text">
+                    See clearer through fog, mist, rain and low light
+                  </span>
+                </span>
               </h1>
-              <p className="mt-1 text-sm text-slate-600 dark:text-slate-400 flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                <span>{sourceSummary}</span>
-                <span aria-hidden="true">·</span>
-                <span>{activePresetLabel}</span>
-                <span aria-hidden="true">·</span>
-                <span>Processed locally via WebGL</span>
-              </p>
             </div>
 
             <div className="flex items-center gap-2 shrink-0">
@@ -531,6 +550,21 @@ export default function App() {
 
                 <button
                   type="button"
+                  onClick={handleToggleOff}
+                  title={activePresetId === 'off' ? 'Turn enhancement back on' : 'Bypass enhancement (Original)'}
+                  aria-label={activePresetId === 'off' ? 'Turn enhancement back on' : 'Bypass enhancement'}
+                  aria-pressed={activePresetId === 'off'}
+                  className={`min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-xl border transition-colors shrink-0 cursor-pointer ${
+                    activePresetId === 'off'
+                      ? 'bg-slate-900 text-amber-400 border-slate-900 dark:bg-amber-500/20 dark:text-amber-300 dark:border-amber-400/50'
+                      : 'bg-white border-slate-200 text-slate-600 dark:bg-[#181E27] dark:border-white/10 dark:text-slate-300'
+                  }`}
+                >
+                  <Power className="h-4 w-4" />
+                </button>
+
+                <button
+                  type="button"
                   onClick={() => setMobileSheetOpen(true)}
                   className="min-h-[44px] px-3.5 rounded-xl bg-white border border-slate-200 text-slate-900 dark:bg-[#181E27] dark:border-white/10 text-xs font-semibold dark:text-white inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
                 >
@@ -549,6 +583,7 @@ export default function App() {
                 lensRadius={lensRadius}
                 onChangeLensRadius={setLensRadius}
                 onSelectPreset={handleSelectPreset}
+                onToggleOff={handleToggleOff}
                 onChangeParam={handleChangeParam}
                 onReset={handleResetParams}
                 compact
@@ -729,6 +764,7 @@ export default function App() {
                 lensRadius={lensRadius}
                 onChangeLensRadius={setLensRadius}
                 onSelectPreset={handleSelectPreset}
+                onToggleOff={handleToggleOff}
                 onChangeParam={handleChangeParam}
                 onReset={handleResetParams}
               />

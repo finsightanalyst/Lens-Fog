@@ -44,8 +44,8 @@ jobs:
       - name: Build web bundle (dist/)
         run: npm run build
 
-      - name: Install Capacitor CLI & Android platform
-        run: npm install --no-save --legacy-peer-deps @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7
+      - name: Install Capacitor CLI, Android platform & Screen Orientation plugin
+        run: npm install --no-save --legacy-peer-deps @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7 @capacitor/screen-orientation@7
 
       - name: Generate Capacitor config
         run: |
@@ -62,6 +62,48 @@ jobs:
 
       - name: Add Android project
         run: npx cap add android
+
+      - name: Apply Fog Lense app icon to APK
+        run: |
+          if ! command -v convert >/dev/null 2>&1; then
+            sudo apt-get update -qq && sudo apt-get install -y -qq imagemagick
+          fi
+          SRC_ICON="public/pwa-512x512.png"
+          SRC_MASK="public/pwa-maskable-512x512.png"
+          RES_DIR="android/app/src/main/res"
+
+          declare -A LEGACY=( [mdpi]=48 [hdpi]=72 [xhdpi]=96 [xxhdpi]=144 [xxxhdpi]=192 )
+          declare -A FORE=( [mdpi]=108 [hdpi]=162 [xhdpi]=216 [xxhdpi]=324 [xxxhdpi]=432 )
+
+          for dpi in mdpi hdpi xhdpi xxhdpi xxxhdpi; do
+            dir="$RES_DIR/mipmap-$dpi"
+            mkdir -p "$dir"
+            sz="${LEGACY[$dpi]}"
+            fsz="${FORE[$dpi]}"
+            convert "$SRC_ICON" -resize "${sz}x${sz}" "$dir/ic_launcher.png"
+            convert "$SRC_ICON" -resize "${sz}x${sz}" \
+              \( +clone -alpha extract -draw "fill black polygon 0,0 0,$sz $sz,$sz $sz,0" -draw "fill white circle $((sz/2)),$((sz/2)) $((sz/2)),0" \) \
+              -alpha off -compose CopyOpacity -composite "$dir/ic_launcher_round.png"
+            convert "$SRC_MASK" -resize "${fsz}x${fsz}" "$dir/ic_launcher_foreground.png"
+          done
+
+          mkdir -p "$RES_DIR/values" "$RES_DIR/mipmap-anydpi-v26"
+          cat > "$RES_DIR/values/ic_launcher_background.xml" <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <color name="ic_launcher_background">#090B0E</color>
+          </resources>
+          EOF
+
+          for xmlname in ic_launcher.xml ic_launcher_round.xml; do
+            cat > "$RES_DIR/mipmap-anydpi-v26/$xmlname" <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+              <background android:drawable="@color/ic_launcher_background"/>
+              <foreground android:drawable="@mipmap/ic_launcher_foreground"/>
+          </adaptive-icon>
+          EOF
+          done
 
       - name: Point Gradle to Android SDK & add Camera permission
         run: |

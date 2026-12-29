@@ -1,6 +1,6 @@
 import React from 'react';
-import { RotateCcw } from 'lucide-react';
-import { PRESETS, SLIDER_GROUPS } from '../data/presets';
+import { Power, RotateCcw } from 'lucide-react';
+import { OFF_PRESET, PRESETS, SLIDER_GROUPS } from '../data/presets';
 import { FogParams, PresetId, SliderKey, ViewMode } from '../types/fogLense';
 
 interface TuningPanelProps {
@@ -10,6 +10,7 @@ interface TuningPanelProps {
   lensRadius: number;
   onChangeLensRadius: (radius: number) => void;
   onSelectPreset: (presetId: Exclude<PresetId, 'custom'>) => void;
+  onToggleOff: () => void;
   onChangeParam: (key: SliderKey, value: number) => void;
   onReset: () => void;
   compact?: boolean;
@@ -22,30 +23,48 @@ export const TuningPanel: React.FC<TuningPanelProps> = ({
   lensRadius,
   onChangeLensRadius,
   onSelectPreset,
+  onToggleOff,
   onChangeParam,
   onReset,
   compact = false,
 }) => {
-  const activePreset = PRESETS.find((p) => p.id === activePresetId);
+  const isOff = activePresetId === 'off';
+  const activePreset = isOff ? OFF_PRESET : PRESETS.find((p) => p.id === activePresetId);
   const allSliders = SLIDER_GROUPS.flatMap((g) => g.sliders);
 
   if (compact) {
     return (
       <div className="h-full flex flex-col justify-between gap-3">
-        {/* Top block: Visibility mode buttons */}
+        {/* Top block: Visibility mode buttons (strictly 6 modes) */}
         <div>
           <div className="flex items-center justify-between mb-2">
             <h2 className="text-sm font-semibold tracking-tight text-slate-900 dark:text-white">
               Visibility Modes
             </h2>
-            <button
-              type="button"
-              onClick={onReset}
-              className="inline-flex items-center gap-1 text-xs font-medium text-slate-500 hover:text-amber-600 dark:text-slate-400 dark:hover:text-amber-300 transition-colors cursor-pointer"
-            >
-              <RotateCcw className="h-3.5 w-3.5" />
-              Reset
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={onToggleOff}
+                title={isOff ? 'Turn enhancement back on' : 'Bypass enhancement (Original)'}
+                aria-label={isOff ? 'Turn enhancement back on' : 'Bypass enhancement'}
+                aria-pressed={isOff}
+                className={`h-7 w-7 inline-flex items-center justify-center rounded-lg border transition-colors cursor-pointer ${
+                  isOff
+                    ? 'bg-slate-900 text-amber-400 border-slate-900 dark:bg-amber-500/20 dark:text-amber-300 dark:border-amber-400/50'
+                    : 'bg-slate-100 text-slate-500 border-slate-200 hover:text-slate-900 hover:bg-slate-200/80 dark:bg-white/6 dark:text-slate-400 dark:border-white/10 dark:hover:text-white dark:hover:bg-white/12'
+                }`}
+              >
+                <Power className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={onReset}
+                className="inline-flex items-center gap-1 text-xs font-medium text-slate-500 hover:text-amber-600 dark:text-slate-400 dark:hover:text-amber-300 transition-colors cursor-pointer"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                Reset
+              </button>
+            </div>
           </div>
 
           <div className="grid grid-cols-3 gap-1.5">
@@ -141,20 +160,36 @@ export const TuningPanel: React.FC<TuningPanelProps> = ({
 
   return (
     <div className="space-y-6">
-      {/* Presets grid */}
+      {/* Presets grid (strictly 6 modes) */}
       <div>
         <div className="flex items-center justify-between mb-3">
           <h2 className="text-sm font-semibold tracking-tight text-slate-900 dark:text-white">
             Visibility Modes
           </h2>
-          <button
-            type="button"
-            onClick={onReset}
-            className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 hover:text-amber-600 dark:text-slate-400 dark:hover:text-amber-300 transition-colors cursor-pointer"
-          >
-            <RotateCcw className="h-3.5 w-3.5" />
-            Reset
-          </button>
+          <div className="flex items-center gap-2.5">
+            <button
+              type="button"
+              onClick={onToggleOff}
+              title={isOff ? 'Turn enhancement back on' : 'Bypass enhancement (Original)'}
+              aria-label={isOff ? 'Turn enhancement back on' : 'Bypass enhancement'}
+              aria-pressed={isOff}
+              className={`h-8 w-8 inline-flex items-center justify-center rounded-lg border transition-colors cursor-pointer ${
+                isOff
+                  ? 'bg-slate-900 text-amber-400 border-slate-900 dark:bg-amber-500/20 dark:text-amber-300 dark:border-amber-400/50'
+                  : 'bg-slate-100 text-slate-500 border-slate-200 hover:text-slate-900 hover:bg-slate-200/80 dark:bg-white/6 dark:text-slate-400 dark:border-white/10 dark:hover:text-white dark:hover:bg-white/12'
+              }`}
+            >
+              <Power className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              onClick={onReset}
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 hover:text-amber-600 dark:text-slate-400 dark:hover:text-amber-300 transition-colors cursor-pointer"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              Reset
+            </button>
+          </div>
         </div>
 
         <div className="grid grid-cols-3 gap-2">

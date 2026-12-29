@@ -144,7 +144,180 @@ input[type="range"].optical-slider.compact::-moz-range-thumb {
   padding-top: max(0px, env(safe-area-inset-top));
 }
 
+.pl-safe {
+  padding-left: max(0.75rem, env(safe-area-inset-left));
+}
+
+.pr-safe {
+  padding-right: max(0.75rem, env(safe-area-inset-right));
+}
+
+/* Fog-covered to crystal-clear hero headline animation */
+@keyframes fogReveal {
+  0%,
+  12% {
+    filter: blur(5.5px);
+    opacity: 0.42;
+  }
+  42%,
+  78% {
+    filter: blur(0px);
+    opacity: 1;
+  }
+  92% {
+    filter: blur(3.5px);
+    opacity: 0.52;
+  }
+  100% {
+    filter: blur(5.5px);
+    opacity: 0.42;
+  }
+}
+
+@keyframes fogVeilSweep {
+  0% {
+    transform: translateX(-115%);
+    opacity: 0;
+  }
+  14% {
+    opacity: 0.78;
+  }
+  45% {
+    transform: translateX(120%);
+    opacity: 0;
+  }
+  100% {
+    transform: translateX(120%);
+    opacity: 0;
+  }
+}
+
+.fog-reveal-wrapper {
+  position: relative;
+  display: inline-block;
+  overflow: hidden;
+  border-radius: 6px;
+}
+
+.fog-reveal-text {
+  display: inline-block;
+  will-change: filter, opacity;
+  animation: fogReveal 7.5s cubic-bezier(0.32, 0.08, 0.24, 1) infinite;
+}
+
+.fog-reveal-wrapper::after {
+  content: '';
+  position: absolute;
+  inset: -4px -24px;
+  pointer-events: none;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(244, 246, 249, 0.85) 45%,
+    rgba(226, 232, 240, 0.92) 55%,
+    transparent 100%
+  );
+  will-change: transform, opacity;
+  animation: fogVeilSweep 7.5s cubic-bezier(0.32, 0.08, 0.24, 1) infinite;
+}
+
+.dark .fog-reveal-wrapper::after {
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(148, 163, 184, 0.34) 45%,
+    rgba(203, 213, 225, 0.42) 55%,
+    transparent 100%
+  );
+}
+
+/* Subtle atmospheric rain streaks across header bar (light & dark tuned) */
+@keyframes headerRainFall {
+  0% {
+    transform: translate3d(0, -140%, 0) rotate(14deg);
+    opacity: 0;
+  }
+  15% {
+    opacity: var(--drop-opacity, 0.45);
+  }
+  82% {
+    opacity: var(--drop-opacity, 0.45);
+  }
+  100% {
+    transform: translate3d(-26px, 230%, 0) rotate(14deg);
+    opacity: 0;
+  }
+}
+
+.header-rain-layer {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.rain-drop {
+  position: absolute;
+  top: -12px;
+  width: 1.5px;
+  border-radius: 9999px;
+  background: linear-gradient(
+    180deg,
+    transparent 0%,
+    rgba(71, 85, 105, 0.38) 55%,
+    rgba(100, 116, 139, 0.62) 100%
+  );
+  will-change: transform, opacity;
+  animation: headerRainFall var(--drop-dur, 1.3s) linear var(--drop-delay, 0s) infinite;
+}
+
+.dark .rain-drop {
+  background: linear-gradient(
+    180deg,
+    transparent 0%,
+    rgba(186, 206, 229, 0.28) 55%,
+    rgba(245, 158, 11, 0.34) 100%
+  );
+}
+
+.rain-drop:nth-child(1)  { left: 3%;  height: 18px; --drop-dur: 1.15s; --drop-delay: -0.2s; --drop-opacity: 0.38; }
+.rain-drop:nth-child(2)  { left: 7%;  height: 26px; --drop-dur: 1.42s; --drop-delay: -0.9s; --drop-opacity: 0.5; }
+.rain-drop:nth-child(3)  { left: 11%; height: 16px; --drop-dur: 1.08s; --drop-delay: -0.45s; --drop-opacity: 0.32; }
+.rain-drop:nth-child(4)  { left: 16%; height: 22px; --drop-dur: 1.32s; --drop-delay: -1.1s; --drop-opacity: 0.44; }
+.rain-drop:nth-child(5)  { left: 21%; height: 28px; --drop-dur: 1.54s; --drop-delay: -0.35s; --drop-opacity: 0.48; }
+.rain-drop:nth-child(6)  { left: 25%; height: 17px; --drop-dur: 1.12s; --drop-delay: -0.82s; --drop-opacity: 0.34; }
+.rain-drop:nth-child(7)  { left: 30%; height: 24px; --drop-dur: 1.38s; --drop-delay: -0.15s; --drop-opacity: 0.42; }
+.rain-drop:nth-child(8)  { left: 35%; height: 20px; --drop-dur: 1.24s; --drop-delay: -0.95s; --drop-opacity: 0.36; }
+.rain-drop:nth-child(9)  { left: 39%; height: 27px; --drop-dur: 1.46s; --drop-delay: -0.58s; --drop-opacity: 0.5; }
+.rain-drop:nth-child(10) { left: 44%; height: 16px; --drop-dur: 1.1s;  --drop-delay: -0.28s; --drop-opacity: 0.3; }
+.rain-drop:nth-child(11) { left: 49%; height: 25px; --drop-dur: 1.36s; --drop-delay: -0.74s; --drop-opacity: 0.44; }
+.rain-drop:nth-child(12) { left: 53%; height: 19px; --drop-dur: 1.2s;  --drop-delay: -1.05s; --drop-opacity: 0.38; }
+.rain-drop:nth-child(13) { left: 58%; height: 28px; --drop-dur: 1.52s; --drop-delay: -0.4s; --drop-opacity: 0.48; }
+.rain-drop:nth-child(14) { left: 62%; height: 17px; --drop-dur: 1.14s; --drop-delay: -0.88s; --drop-opacity: 0.34; }
+.rain-drop:nth-child(15) { left: 67%; height: 23px; --drop-dur: 1.34s; --drop-delay: -0.12s; --drop-opacity: 0.42; }
+.rain-drop:nth-child(16) { left: 72%; height: 26px; --drop-dur: 1.48s; --drop-delay: -0.68s; --drop-opacity: 0.46; }
+.rain-drop:nth-child(17) { left: 76%; height: 18px; --drop-dur: 1.18s; --drop-delay: -0.98s; --drop-opacity: 0.32; }
+.rain-drop:nth-child(18) { left: 81%; height: 24px; --drop-dur: 1.4s;  --drop-delay: -0.5s; --drop-opacity: 0.44; }
+.rain-drop:nth-child(19) { left: 85%; height: 20px; --drop-dur: 1.26s; --drop-delay: -0.22s; --drop-opacity: 0.38; }
+.rain-drop:nth-child(20) { left: 90%; height: 27px; --drop-dur: 1.5s;  --drop-delay: -0.78s; --drop-opacity: 0.5; }
+.rain-drop:nth-child(21) { left: 94%; height: 16px; --drop-dur: 1.12s; --drop-delay: -0.6s; --drop-opacity: 0.34; }
+.rain-drop:nth-child(22) { left: 98%; height: 22px; --drop-dur: 1.3s;  --drop-delay: -1.0s; --drop-opacity: 0.4; }
+
 @media (prefers-reduced-motion: reduce) {
+  .fog-reveal-text,
+  .fog-reveal-wrapper::after,
+  .rain-drop {
+    animation: none !important;
+    filter: none !important;
+    opacity: 1 !important;
+  }
+
+  .rain-drop,
+  .fog-reveal-wrapper::after {
+    display: none;
+  }
+
   *,
   *::before,
   *::after {

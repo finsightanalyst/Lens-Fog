@@ -58,6 +58,14 @@ export const NEUTRAL_PARAMS: FogParams = {
   zoom: 1.0,
 };
 
+export const OFF_PRESET: FogPreset = {
+  id: 'off',
+  name: 'Original',
+  shortLabel: 'Off',
+  description: 'Enhancements bypassed — showing raw original feed.',
+  params: { ...NEUTRAL_PARAMS },
+};
+
 export const PRESETS: FogPreset[] = [
   {
     id: 'dense_fog',
@@ -97,6 +105,27 @@ export const PRESETS: FogPreset[] = [
       saturation: 1.14,
       amberTint: 0.06,
       denoise: 0.1,
+      cartoon: 0,
+      zoom: 1.0,
+    },
+  },
+  {
+    id: 'rain',
+    name: 'Rain Mode',
+    shortLabel: 'Rain',
+    description: 'Cuts heavy rain spray, calms wet-asphalt glare, and sharpens lane markings & brake lights.',
+    recommendedSceneId: 'night-street',
+    params: {
+      dehaze: 0.78,
+      veilBias: 0.54,
+      localContrast: 0.88,
+      exposure: -0.05,
+      shadowLift: 1.16,
+      sharpness: 0.86,
+      laneAssist: 0.62,
+      saturation: 1.22,
+      amberTint: 0.28,
+      denoise: 0.52,
       cartoon: 0,
       zoom: 1.0,
     },
@@ -163,13 +192,6 @@ export const PRESETS: FogPreset[] = [
       cartoon: 0.92,
       zoom: 1.0,
     },
-  },
-  {
-    id: 'off',
-    name: 'Original',
-    shortLabel: 'Off',
-    description: 'Unprocessed raw camera feed for reference.',
-    params: { ...NEUTRAL_PARAMS },
   },
 ];
 
