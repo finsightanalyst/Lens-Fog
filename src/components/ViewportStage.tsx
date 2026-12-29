@@ -1,4 +1,11 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, {
+  forwardRef,
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useRef,
+  useState,
+} from 'react';
 import {
   Camera,
   CameraOff,
@@ -18,6 +25,11 @@ import {
 } from 'lucide-react';
 import { FogParams, OwnerSignature, SourceKind, ViewMode } from '../types/fogLense';
 import { WebGLFogProcessor } from '../engine/webglProcessor';
+
+export interface ViewportStageHandle {
+  enterFullscreen: () => void;
+  exitFullscreen: () => void;
+}
 
 interface ViewportStageProps {
   sourceKind: SourceKind;
@@ -44,7 +56,7 @@ interface ViewportStageProps {
   onSnapshotSaved: (msg: string) => void;
 }
 
-export const ViewportStage: React.FC<ViewportStageProps> = ({
+export const ViewportStage = forwardRef<ViewportStageHandle, ViewportStageProps>(({
   sourceKind,
   demoImageSrc,
   uploadedUrl,
@@ -67,7 +79,7 @@ export const ViewportStage: React.FC<ViewportStageProps> = ({
   onTriggerUpload,
   signature,
   onSnapshotSaved,
-}) => {
+}, ref) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -78,7 +90,11 @@ export const ViewportStage: React.FC<ViewportStageProps> = ({
   const [webglError, setWebglError] = useState<string | null>(null);
   const [imageReady, setImageReady] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
-  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [isNativeFullscreen, setIsNativeFullscreen] = useState(false);
+  const [isOverlayFullscreen, setIsOverlayFullscreen] = useState(false);
+  const isFullscreen = isNativeFullscreen || isOverlayFullscreen;
+  const wasNativeFullscreenRef = useRef(false);
+  const lastCanvasSizeRef = useRef('');
   const [isVideoPaused, setIsVideoPaused] = useState(false);
   const [torchSupported, setTorchSupported] = useState(false);
   const [torchOn, setTorchOn] = useState(false);
@@ -124,31 +140,62 @@ export const ViewportStage: React.FC<ViewportStageProps> = ({
     }
   }, []);
 
+  // Compute exact rendered image rect inside object-contain canvas box
+  const getContentRect = useCallback(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return null;
+    const cr = canvas.getBoundingClientRect();
+    if (cr.width <= 0 || cr.height <= 0) return null;
+    const canvasAspect = canvas.width > 0 && canvas.height > 0 ? canvas.width / canvas.height : 0;
+    const boxAspect = cr.width / cr.height;
+    let width = cr.width;
+    let height = cr.height;
+    let left = cr.left;
+    let top = cr.top;
+    if (canvasAspect > 0 && Math.abs(canvasAspect - boxAspect) > 0.002) {
+      if (canvasAspect > boxAspect) {
+        height = cr.width / canvasAspect;
+        top = cr.top + (cr.height - height) / 2;
+      } else {
+        width = cr.height * canvasAspect;
+        left = cr.left + (cr.width - width) / 2;
+      }
+    }
+    return { width, height, left, top };
+  }, []);
+
   // Measure rendered canvas box so DOM optical lens ring aligns sub-pixel with WebGL shader
   const measureCanvas = useCallback(() => {
     const stage = stageRef.current;
-    const canvas = canvasRef.current;
-    if (!stage || !canvas) return;
+    const content = getContentRect();
+    if (!stage || !content) return;
     const sr = stage.getBoundingClientRect();
-    const cr = canvas.getBoundingClientRect();
     setCanvasRect({
-      width: cr.width,
-      height: cr.height,
-      left: cr.left - sr.left,
-      top: cr.top - sr.top,
+      width: content.width,
+      height: content.height,
+      left: content.left - sr.left,
+      top: content.top - sr.top,
     });
-  }, []);
+  }, [getContentRect]);
 
   useEffect(() => {
     measureCanvas();
+    const raf = requestAnimationFrame(measureCanvas);
     const observer = new ResizeObserver(measureCanvas);
     if (stageRef.current) observer.observe(stageRef.current);
+    const onOrientationChange = () => {
+      requestAnimationFrame(measureCanvas);
+      window.setTimeout(measureCanvas, 160);
+    };
     window.addEventListener('resize', measureCanvas);
+    window.addEventListener('orientationchange', onOrientationChange);
     return () => {
+      cancelAnimationFrame(raf);
       observer.disconnect();
       window.removeEventListener('resize', measureCanvas);
+      window.removeEventListener('orientationchange', onOrientationChange);
     };
-  }, [measureCanvas, imageReady, sourceKind]);
+  }, [measureCanvas, imageReady, sourceKind, isFullscreen]);
 
   // Load image source (demo or uploaded image)
   useEffect(() => {
@@ -247,7 +294,16 @@ export const ViewportStage: React.FC<ViewportStageProps> = ({
         opts
       );
     }
-  }, []);
+
+    const canvas = canvasRef.current;
+    if (canvas) {
+      const sizeKey = `${canvas.width}x${canvas.height}`;
+      if (sizeKey !== lastCanvasSizeRef.current) {
+        lastCanvasSizeRef.current = sizeKey;
+        requestAnimationFrame(measureCanvas);
+      }
+    }
+  }, [measureCanvas]);
 
   useEffect(() => {
     let rafId = 0;
@@ -283,15 +339,92 @@ export const ViewportStage: React.FC<ViewportStageProps> = ({
     drawFrame,
   ]);
 
-  // Listen to fullscreen changes
+  // Hybrid fullscreen: native Fullscreen API + seamless viewport-filling fallback
+  const enterFullscreen = useCallback(() => {
+    setIsOverlayFullscreen(true);
+    const el = containerRef.current as (HTMLDivElement & {
+      webkitRequestFullscreen?: () => Promise<void> | void;
+    }) | null;
+    if (!el) return;
+    try {
+      if (!document.fullscreenElement) {
+        if (typeof el.requestFullscreen === 'function') {
+          const maybePromise = el.requestFullscreen();
+          if (maybePromise && typeof maybePromise.catch === 'function') {
+            maybePromise.catch(() => {
+              // Keep seamless in-app overlay fullscreen when browser/frame blocks native API
+            });
+          }
+        } else if (typeof el.webkitRequestFullscreen === 'function') {
+          el.webkitRequestFullscreen();
+        }
+      }
+    } catch {
+      // Keep seamless in-app overlay fullscreen
+    }
+  }, []);
+
+  const exitFullscreen = useCallback(() => {
+    setIsOverlayFullscreen(false);
+    const doc = document as Document & {
+      webkitExitFullscreen?: () => Promise<void> | void;
+    };
+    try {
+      if (document.fullscreenElement && typeof document.exitFullscreen === 'function') {
+        document.exitFullscreen().catch(() => {});
+      } else if (typeof doc.webkitExitFullscreen === 'function' && document.fullscreenElement) {
+        doc.webkitExitFullscreen();
+      }
+    } catch {
+      // Ignore exit errors
+    }
+  }, []);
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      enterFullscreen,
+      exitFullscreen,
+    }),
+    [enterFullscreen, exitFullscreen]
+  );
+
+  // Listen to native fullscreen changes (exiting via Esc/browser rolls back cleanly without stopping camera)
   useEffect(() => {
     const onFsChange = () => {
-      setIsFullscreen(Boolean(document.fullscreenElement));
+      const nativeNow = Boolean(document.fullscreenElement);
+      setIsNativeFullscreen(nativeNow);
+      if (wasNativeFullscreenRef.current && !nativeNow) {
+        setIsOverlayFullscreen(false);
+      }
+      wasNativeFullscreenRef.current = nativeNow;
       requestAnimationFrame(measureCanvas);
+      window.setTimeout(measureCanvas, 120);
     };
     document.addEventListener('fullscreenchange', onFsChange);
-    return () => document.removeEventListener('fullscreenchange', onFsChange);
+    document.addEventListener('webkitfullscreenchange', onFsChange);
+    return () => {
+      document.removeEventListener('fullscreenchange', onFsChange);
+      document.removeEventListener('webkitfullscreenchange', onFsChange);
+    };
   }, [measureCanvas]);
+
+  // Allow Escape key to roll back overlay fullscreen without stopping the camera
+  useEffect(() => {
+    if (!isOverlayFullscreen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        exitFullscreen();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [isOverlayFullscreen, exitFullscreen]);
 
   // Release wake lock / recording on unmount
   useEffect(() => {
@@ -306,16 +439,17 @@ export const ViewportStage: React.FC<ViewportStageProps> = ({
   }, []);
 
   // Pointer coordinate mapping to normalized canvas UV (0..1 top-left origin)
-  const getNormalizedPoint = useCallback((clientX: number, clientY: number) => {
-    const canvas = canvasRef.current;
-    if (!canvas) return null;
-    const rect = canvas.getBoundingClientRect();
-    if (rect.width <= 0 || rect.height <= 0) return null;
-    return {
-      x: Math.max(0.02, Math.min(0.98, (clientX - rect.left) / rect.width)),
-      y: Math.max(0.02, Math.min(0.98, (clientY - rect.top) / rect.height)),
-    };
-  }, []);
+  const getNormalizedPoint = useCallback(
+    (clientX: number, clientY: number) => {
+      const rect = getContentRect();
+      if (!rect || rect.width <= 0 || rect.height <= 0) return null;
+      return {
+        x: Math.max(0.02, Math.min(0.98, (clientX - rect.left) / rect.width)),
+        y: Math.max(0.02, Math.min(0.98, (clientY - rect.top) / rect.height)),
+      };
+    },
+    [getContentRect]
+  );
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (viewMode === 'full') return;
@@ -353,17 +487,11 @@ export const ViewportStage: React.FC<ViewportStageProps> = ({
     onLensRadiusChange(Math.max(0.12, Math.min(0.42, Number((lensRadius + delta).toFixed(2)))));
   };
 
-  const handleToggleFullscreen = async () => {
-    const el = containerRef.current;
-    if (!el) return;
-    try {
-      if (!document.fullscreenElement) {
-        await el.requestFullscreen();
-      } else {
-        await document.exitFullscreen();
-      }
-    } catch {
-      // Fullscreen may be restricted in sandboxed frames
+  const handleToggleFullscreen = () => {
+    if (isFullscreen) {
+      exitFullscreen();
+    } else {
+      enterFullscreen();
     }
   };
 
@@ -498,7 +626,11 @@ export const ViewportStage: React.FC<ViewportStageProps> = ({
   return (
     <div
       ref={containerRef}
-      className="relative w-full lg:flex-1 lg:flex lg:flex-col overflow-hidden rounded-2xl bg-slate-900 dark:bg-[#0C0F14] border border-slate-200 dark:border-white/8 shadow-sm dark:shadow-none select-none"
+      className={
+        isFullscreen
+          ? 'dark fixed inset-0 z-50 w-screen h-[100dvh] flex flex-col bg-[#06080B] overflow-hidden select-none pt-safe'
+          : 'relative w-full lg:flex-1 lg:flex lg:flex-col overflow-hidden rounded-2xl bg-slate-900 dark:bg-[#0C0F14] border border-slate-200 dark:border-white/8 shadow-sm dark:shadow-none select-none'
+      }
     >
       {/* Hidden source video for live camera / uploaded clip */}
       <video ref={videoRef} className="hidden" muted playsInline />
@@ -506,7 +638,9 @@ export const ViewportStage: React.FC<ViewportStageProps> = ({
       {/* Optical viewfinder stage */}
       <div
         ref={stageRef}
-        className={`relative w-full aspect-[16/10] sm:aspect-[16/9] lg:flex-1 bg-[#06080B] flex items-center justify-center overflow-hidden ${
+        className={`relative w-full ${
+          isFullscreen ? 'flex-1 min-h-0' : 'aspect-[16/10] sm:aspect-[16/9] lg:flex-1'
+        } bg-[#06080B] flex items-center justify-center overflow-hidden ${
           viewMode === 'split'
             ? 'cursor-ew-resize touch-none'
             : viewMode === 'lens'
@@ -649,17 +783,38 @@ export const ViewportStage: React.FC<ViewportStageProps> = ({
           </>
         )}
 
-        {/* Active recording indicator (only rendered when actively recording) */}
+        {/* Active recording indicator (offset right of bottom-left fullscreen button) */}
         {isRecording && (
-          <div className="pointer-events-none absolute bottom-3 left-3 flex items-center gap-2 rounded-md bg-black/75 px-2.5 py-1 text-xs font-medium text-white backdrop-blur-sm">
+          <div className="pointer-events-none absolute bottom-3 left-16 z-20 flex items-center gap-2 rounded-md bg-black/75 px-2.5 py-1.5 text-xs font-medium text-white backdrop-blur-sm">
             <span className="h-2 w-2 rounded-full bg-red-500 animate-pulse" />
             Recording Clip
           </div>
         )}
+
+        {/* YouTube-style bottom-left fullscreen toggle button */}
+        <button
+          type="button"
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={(e) => {
+            e.stopPropagation();
+            handleToggleFullscreen();
+          }}
+          className="absolute bottom-3 left-3 z-20 min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-lg bg-black/60 hover:bg-black/80 text-white border border-white/15 backdrop-blur-sm shadow-lg transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 cursor-pointer"
+          title={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
+          aria-label={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
+        >
+          {isFullscreen ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
+        </button>
       </div>
 
-      {/* Tactile Viewport Action Strip (light & dark paired) */}
-      <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 bg-white dark:bg-[#10141A] border-t border-slate-200 dark:border-white/8">
+      {/* Tactile Viewport Action Strip (light & dark paired; dark translucent in fullscreen) */}
+      <div
+        className={`flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 border-t ${
+          isFullscreen
+            ? 'bg-[#0B0E12]/95 border-white/10 pb-safe'
+            : 'bg-white dark:bg-[#10141A] border-slate-200 dark:border-white/8'
+        }`}
+      >
         <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
           {sourceKind === 'camera' ? (
             <>
@@ -815,17 +970,10 @@ export const ViewportStage: React.FC<ViewportStageProps> = ({
             <span className="hidden sm:inline">Save PNG</span>
           </button>
 
-          <button
-            type="button"
-            onClick={handleToggleFullscreen}
-            className="min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-xl bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-white/5 dark:text-slate-300 dark:hover:bg-white/10 transition-colors cursor-pointer"
-            title={isFullscreen ? 'Exit fullscreen' : 'Fullscreen viewfinder'}
-            aria-label="Toggle fullscreen"
-          >
-            {isFullscreen ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
-          </button>
         </div>
       </div>
     </div>
   );
-};
+});
+
+ViewportStage.displayName = 'ViewportStage';

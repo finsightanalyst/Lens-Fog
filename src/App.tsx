@@ -15,7 +15,7 @@ import {
   ThemeMode,
   ViewMode,
 } from './types/fogLense';
-import { ViewportStage } from './components/ViewportStage';
+import { ViewportStage, ViewportStageHandle } from './components/ViewportStage';
 import { TuningPanel } from './components/TuningPanel';
 import { OpenSourceModal } from './components/OpenSourceModal';
 import { SafetyModal } from './components/SafetyModal';
@@ -75,6 +75,7 @@ export default function App() {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const viewSectionRef = useRef<HTMLElement | null>(null);
   const scenesSectionRef = useRef<HTMLElement | null>(null);
+  const viewportRef = useRef<ViewportStageHandle | null>(null);
 
   const [themeOverride, setThemeOverride] = useState<ThemeMode | null>(loadSavedThemeOverride);
   const [systemTheme, setSystemTheme] = useState<ThemeMode>(getSystemTheme);
@@ -175,10 +176,17 @@ export default function App() {
   }, []);
 
   const beginCameraStream = useCallback(
-    async (facing: 'environment' | 'user') => {
+    async (facing: 'environment' | 'user', autoEnterFullscreen = false) => {
+      if (autoEnterFullscreen) {
+        viewportRef.current?.enterFullscreen();
+      }
+
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
         setCameraError('Live camera API is unavailable in this browser.');
         setSourceKind('camera');
+        if (autoEnterFullscreen) {
+          viewportRef.current?.exitFullscreen();
+        }
         return;
       }
 
@@ -186,13 +194,18 @@ export default function App() {
       setCameraError(null);
       setSourceKind('camera');
 
+      const isPortrait =
+        typeof window !== 'undefined' &&
+        window.matchMedia &&
+        window.matchMedia('(orientation: portrait)').matches;
+
       try {
         const stream = await navigator.mediaDevices.getUserMedia({
           audio: false,
           video: {
             facingMode: { ideal: facing },
-            width: { ideal: 1280 },
-            height: { ideal: 720 },
+            width: { ideal: isPortrait ? 720 : 1280 },
+            height: { ideal: isPortrait ? 1280 : 720 },
           },
         });
         setCameraStream(stream);
@@ -203,6 +216,9 @@ export default function App() {
             ? 'Camera permission was denied. Enable camera access in browser settings or upload a photo/video.'
             : 'Could not start the camera stream. Make sure no other app is using it.';
         setCameraError(msg);
+        if (autoEnterFullscreen) {
+          viewportRef.current?.exitFullscreen();
+        }
       }
     },
     [stopCameraTracks]
@@ -222,7 +238,7 @@ export default function App() {
       return;
     }
 
-    beginCameraStream(cameraFacing);
+    beginCameraStream(cameraFacing, true);
   }, [beginCameraStream, cameraFacing]);
 
   const handleSafetyAcknowledge = () => {
@@ -234,11 +250,12 @@ export default function App() {
     setSafetyModalOpen(false);
     if (pendingCameraStart) {
       setPendingCameraStart(false);
-      beginCameraStream(cameraFacing);
+      beginCameraStream(cameraFacing, true);
     }
   };
 
   const handleStopCamera = useCallback(() => {
+    viewportRef.current?.exitFullscreen();
     stopCameraTracks();
     setCameraError(null);
     setSourceKind('demo');
@@ -246,7 +263,7 @@ export default function App() {
 
   const handleFlipCamera = useCallback(() => {
     const nextFacing = cameraFacing === 'environment' ? 'user' : 'environment';
-    beginCameraStream(nextFacing);
+    beginCameraStream(nextFacing, false);
   }, [beginCameraStream, cameraFacing]);
 
   const handleSelectPreset = useCallback((presetId: Exclude<PresetId, 'custom'>) => {
@@ -272,6 +289,7 @@ export default function App() {
   const handleSelectDemoScene = (sceneId: string) => {
     const scene = DEMO_SCENES.find((s) => s.id === sceneId);
     if (!scene) return;
+    viewportRef.current?.exitFullscreen();
     stopCameraTracks();
     setCameraError(null);
     setActiveSceneId(scene.id);
@@ -293,6 +311,7 @@ export default function App() {
     const file = e.target.files?.[0];
     if (!file) return;
 
+    viewportRef.current?.exitFullscreen();
     stopCameraTracks();
     setCameraError(null);
     if (uploadedUrl) URL.revokeObjectURL(uploadedUrl);
@@ -345,84 +364,86 @@ export default function App() {
         onChange={handleFileChange}
       />
 
-      {/* Clean 3-zone Top Bar Contract */}
-      <header className="sticky top-0 z-30 h-14 px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-6 sm:gap-8 bg-[#F4F6F9]/92 dark:bg-[#090B0E]/92 backdrop-blur-md border-b border-slate-200 dark:border-white/8 pt-safe">
-        {/* Zone 1: Single-element Brand Wordmark */}
-        <a
-          href="#viewport"
-          onClick={(e) => {
-            e.preventDefault();
-            viewSectionRef.current?.scrollIntoView({ behavior: 'smooth' });
-          }}
-          className="font-display text-lg font-bold tracking-tight text-slate-900 dark:text-white whitespace-nowrap shrink-0"
-        >
-          {signature.appName}
-        </a>
-
-        {/* Zone 2: Concise single-line navigation links */}
-        <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-slate-600 dark:text-slate-300">
+      {/* Clean 3-zone Top Bar Contract — aligned to same width as body & footer */}
+      <header className="sticky top-0 z-30 bg-[#F4F6F9]/92 dark:bg-[#090B0E]/92 backdrop-blur-md border-b border-slate-200 dark:border-white/8 pt-safe">
+        <div className="w-full max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 h-14 flex items-center justify-between gap-6 sm:gap-8">
+          {/* Zone 1: Single-element Brand Wordmark */}
           <a
             href="#viewport"
             onClick={(e) => {
               e.preventDefault();
               viewSectionRef.current?.scrollIntoView({ behavior: 'smooth' });
             }}
-            className="hover:text-slate-900 dark:hover:text-white transition-colors whitespace-nowrap shrink-0"
+            className="font-display text-lg font-bold tracking-tight text-slate-900 dark:text-white whitespace-nowrap shrink-0"
           >
-            Live View
+            {signature.appName}
           </a>
-          <a
-            href="#scenes"
-            onClick={(e) => {
-              e.preventDefault();
-              scenesSectionRef.current?.scrollIntoView({ behavior: 'smooth' });
-            }}
-            className="hover:text-slate-900 dark:hover:text-white transition-colors whitespace-nowrap shrink-0"
-          >
-            Demo Scenes
-          </a>
-          <button
-            type="button"
-            onClick={openGithubModal}
-            className="hover:text-slate-900 dark:hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            GitHub
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setPendingCameraStart(false);
-              setSafetyModalOpen(true);
-            }}
-            className="hover:text-slate-900 dark:hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            Safety
-          </button>
-        </nav>
 
-        {/* Zone 3: Theme switch + single primary action */}
-        <div className="flex items-center gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={toggleTheme}
-            className="min-h-[38px] min-w-[38px] inline-flex items-center justify-center rounded-xl bg-slate-200/80 text-slate-700 hover:bg-slate-300/80 dark:bg-white/8 dark:text-slate-200 dark:hover:bg-white/14 transition-colors shrink-0 cursor-pointer"
-            aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
-            title={theme === 'dark' ? 'Light theme' : 'Dark theme'}
-          >
-            {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-          </button>
+          {/* Zone 2: Concise single-line navigation links */}
+          <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-slate-600 dark:text-slate-300">
+            <a
+              href="#viewport"
+              onClick={(e) => {
+                e.preventDefault();
+                viewSectionRef.current?.scrollIntoView({ behavior: 'smooth' });
+              }}
+              className="hover:text-slate-900 dark:hover:text-white transition-colors whitespace-nowrap shrink-0"
+            >
+              Live View
+            </a>
+            <a
+              href="#scenes"
+              onClick={(e) => {
+                e.preventDefault();
+                scenesSectionRef.current?.scrollIntoView({ behavior: 'smooth' });
+              }}
+              className="hover:text-slate-900 dark:hover:text-white transition-colors whitespace-nowrap shrink-0"
+            >
+              Demo Scenes
+            </a>
+            <button
+              type="button"
+              onClick={openGithubModal}
+              className="hover:text-slate-900 dark:hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              GitHub
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setPendingCameraStart(false);
+                setSafetyModalOpen(true);
+              }}
+              className="hover:text-slate-900 dark:hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              Safety
+            </button>
+          </nav>
 
-          <button
-            type="button"
-            onClick={sourceKind === 'camera' ? handleStopCamera : handleRequestCamera}
-            className={`min-h-[38px] px-4 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-              sourceKind === 'camera'
-                ? 'bg-slate-900 text-white hover:bg-slate-800 dark:bg-white/12 dark:text-white dark:hover:bg-white/18'
-                : 'bg-amber-500 text-[#090B0E] hover:bg-amber-400'
-            }`}
-          >
-            {sourceKind === 'camera' ? 'Stop Camera' : 'Launch Camera'}
-          </button>
+          {/* Zone 3: Theme switch + single primary action */}
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={toggleTheme}
+              className="min-h-[38px] min-w-[38px] inline-flex items-center justify-center rounded-xl bg-slate-200/80 text-slate-700 hover:bg-slate-300/80 dark:bg-white/8 dark:text-slate-200 dark:hover:bg-white/14 transition-colors shrink-0 cursor-pointer"
+              aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+              title={theme === 'dark' ? 'Light theme' : 'Dark theme'}
+            >
+              {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+            </button>
+
+            <button
+              type="button"
+              onClick={sourceKind === 'camera' ? handleStopCamera : handleRequestCamera}
+              className={`min-h-[38px] px-4 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                sourceKind === 'camera'
+                  ? 'bg-slate-900 text-white hover:bg-slate-800 dark:bg-white/12 dark:text-white dark:hover:bg-white/18'
+                  : 'bg-amber-500 text-[#090B0E] hover:bg-amber-400'
+              }`}
+            >
+              {sourceKind === 'camera' ? 'Stop Camera' : 'Launch Camera'}
+            </button>
+          </div>
         </div>
       </header>
 
@@ -461,6 +482,7 @@ export default function App() {
             {/* Left Column: Live WebGL Viewport + Mobile Quick Mode Strip */}
             <div className="flex flex-col gap-3 min-w-0">
               <ViewportStage
+                ref={viewportRef}
                 sourceKind={sourceKind}
                 demoImageSrc={activeScene.src}
                 uploadedUrl={uploadedUrl}
