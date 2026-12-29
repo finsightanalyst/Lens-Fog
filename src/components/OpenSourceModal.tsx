@@ -27,7 +27,7 @@ export const OpenSourceModal: React.FC<OpenSourceModalProps> = ({
 
   if (!open) return null;
 
-  const htmlBuildCmd = `git clone ${signature.githubUrl || 'https://github.com/ravishroshan/fog-lense'}.git && cd fog-lense && npm install && npm run build`;
+  const htmlBuildCmd = `git clone ${signature.githubUrl || 'https://github.com/finsightanalyst/Lens-Fog'}.git && cd Lens-Fog && npm install && npm run build`;
   const apkBuildCmd = `npx cap add android && npx cap sync && cd android && ./gradlew assembleRelease`;
 
   const handleCopy = (label: string, text: string) => {
