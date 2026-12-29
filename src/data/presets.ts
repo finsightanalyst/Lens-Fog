@@ -1,4 +1,7 @@
 import { DemoScene, FogParams, FogPreset, OwnerSignature, SliderConfig } from '../types/fogLense';
+import fogHighwayImg from '../assets/images/fog_highway_dense_1798528482815.jpg';
+import fogMountainImg from '../assets/images/fog_mountain_road_1798528482489.jpg';
+import fogNightImg from '../assets/images/fog_night_street_1798528483954.jpg';
 
 export const DEFAULT_SIGNATURE: OwnerSignature = {
   appName: 'Fog Lense',
@@ -18,7 +21,7 @@ export const DEMO_SCENES: DemoScene[] = [
     id: 'highway-dense',
     name: 'Dense Highway Fog',
     condition: 'Thick morning mist · Low contrast',
-    src: '/src/assets/images/fog_highway_dense_1798528482815.jpg',
+    src: fogHighwayImg,
     defaultPresetId: 'dense_fog',
     defaultLensPos: { x: 0.56, y: 0.54 },
   },
@@ -26,7 +29,7 @@ export const DEMO_SCENES: DemoScene[] = [
     id: 'mountain-road',
     name: 'Mountain Bend',
     condition: 'Rolling hill fog · Lane markings',
-    src: '/src/assets/images/fog_mountain_road_1798528482489.jpg',
+    src: fogMountainImg,
     defaultPresetId: 'lane_assist',
     defaultLensPos: { x: 0.44, y: 0.68 },
   },
@@ -34,7 +37,7 @@ export const DEMO_SCENES: DemoScene[] = [
     id: 'night-street',
     name: 'Misty Night Street',
     condition: 'Low light · Wet asphalt glare',
-    src: '/src/assets/images/fog_night_street_1798528483954.jpg',
+    src: fogNightImg,
     defaultPresetId: 'night_boost',
     defaultLensPos: { x: 0.58, y: 0.56 },
   },

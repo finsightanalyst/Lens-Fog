@@ -75,7 +75,7 @@ export const OpenSourceModal: React.FC<OpenSourceModalProps> = ({
           {/* Project card */}
           <div className="flex items-center gap-4 rounded-2xl bg-slate-50 dark:bg-[#0B0E12] p-4 border border-slate-200 dark:border-white/8">
             <img
-              src="/pwa-192x192.png"
+              src={`${import.meta.env.BASE_URL}pwa-192x192.png`}
               alt="Fog Lense icon"
               className="h-16 w-16 rounded-2xl border border-slate-200 dark:border-white/10 shrink-0 object-cover"
               referrerPolicy="no-referrer"
